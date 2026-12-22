@@ -242,7 +242,8 @@ function appendRows(root, label, rows) {
 function estatePage(root, id, view) {
   const linked = new Set(view.dossiers.map(record => record.Bien));
   const properties = data.Biens.filter(record => !view.agentId || linked.has(record.id) || record.Responsable === view.agentId);
-  workspaceIntro(root, "estate", "Patrimoine", "Accéder aux fiches des biens, à leurs équipements et aux dossiers associés.");
+  workspaceIntro(root, "estate", "Patrimoine", "Accéder aux fiches des biens, à leurs équipements et aux dossiers associés.",
+    [nativeAction("estate", "Gérer les biens dans Grist")]);
   const primary = modulePanel(readable(["Biens"]) ? "Biens (" + properties.length + ")" : "Biens");
   if (!properties.length) {
     primary.append(readable(["Biens"]) ? empty("Aucun bien à afficher", "Renseigner les biens dans Grist pour alimenter cette liste.")
@@ -269,14 +270,14 @@ function estateDetails(record, view) {
     for (const row of related) section.append(linkTo(dossierRoute(row), row.Nom || "Dossier", "module-list-link", row.id));
     detail.append(section);
   }
-  detail.append(nativeAction("estate", "Gérer les biens dans Grist"));
   return detail;
 }
 
 function bpuPage(root, id, view) {
   const ids = new Set(view.dossiers.map(row => row.id));
   const rows = data.Controles_BPU.filter(row => ids.has(row.Dossier));
-  workspaceIntro(root, "bpu", "Contrôles des devis", "Connexion à venir. Les contrôles saisis dans Grist se consultent ici.");
+  workspaceIntro(root, "bpu", "Contrôles des devis", "Connexion à venir. Les contrôles saisis dans Grist se consultent ici.",
+    [nativeAction("bpu", "Gérer les contrôles dans Grist")]);
   const primary = modulePanel(readable(["Controles_BPU"]) ? "Contrôles (" + rows.length + ")" : "Contrôles");
   if (!rows.length) {
     primary.append(readable(["Controles_BPU"]) ? empty("Aucun contrôle enregistré") : empty("Chargement ou accès indisponible"));
@@ -292,7 +293,6 @@ function bpuPage(root, id, view) {
     renderFacts(detail, [["Marché",selected.Marche],["Lot",selected.Lot],["Titulaire",selected.Titulaire],
       ["Version du BPU",selected.VersionBPU],["Devis",selected.Devis],["Connexion",selected.Etat || "Connexion à venir"]]);
     appendNote(detail, "Résultat", selected.Resultat);
-    detail.append(nativeAction("bpu", "Gérer les contrôles dans Grist"));
   }
   twoPanes(root, primary, detail);
 }

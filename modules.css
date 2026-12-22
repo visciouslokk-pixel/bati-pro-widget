@@ -6,7 +6,7 @@
 .module-tabs button { background: white; color: var(--muted); border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; font-size: .84rem; font-weight: 650 }
 .module-tabs button[aria-pressed="true"], .module-tabs button:hover { color: var(--teal); background: var(--mint); border-color: #9dc8c2 }
 .module-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(275px, .7fr); gap: 12px; align-items: start }
-.module-layout:has(.details[hidden]) { grid-template-columns: minmax(0, 1fr) }
+.module-layout:not(:has(.details)) { grid-template-columns: minmax(0, 1fr) }
 .module .panel h2 { font-size: 1rem }
 .module-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px }
 .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 9px }
