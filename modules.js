@@ -692,7 +692,7 @@ function estateDetails(record, view) {
     const link = nativeAction("estate", "Ouvrir les équipements de sécurisation");
     if (documentUrl) link.hash = `a1.s82.r${record.id}`;
     security.append(node("h3", "", "Portes SITEX, clés et transmetteurs Securitas"),
-      node("p", "", "Les deux tableaux du bien permettent de consulter les équipements. Avec un droit de modification, double-cliquez sur une cellule pour la corriger, utilisez la ligne + pour ajouter un équipement ou le menu de la ligne pour le supprimer."),
+      node("p", "", "Chaque tableau peut être agrandi. Pour ajouter un équipement, choisissez d’abord SITEX ou Securitas dans la colonne Type de la ligne +. Double-cliquez sur la clé ou le transmetteur pour corriger son numéro. Pour retirer un équipement, utilisez le menu de sa ligne."),
       link);
     detail.append(security);
   }
