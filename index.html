@@ -544,7 +544,22 @@ function connect() {
   api.src = "grist-plugin-api.js";
   api.onload = () => {
     window.grist.ready({requiredAccess: "read table"});
-    window.grist.onRecords(readSectorRecords);
+    let receivedRecords = false;
+    window.grist.onRecords(rows => {
+      receivedRecords = true;
+      readSectorRecords(rows);
+    });
+    window.grist.fetchSelectedTable().then(table => {
+      if (!receivedRecords && Array.isArray(table.id)) {
+        readSectorRecords(table.id.map((id, i) => ({id, AccueilJSON: table.AccueilJSON?.[i]})));
+      }
+    }).catch(() => {
+      if (!receivedRecords) {
+        loading = false;
+        sources.forEach(table => failed.add(table));
+        render();
+      }
+    });
   };
   api.onerror = () => {
     loading = false;
