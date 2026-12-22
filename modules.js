@@ -299,6 +299,12 @@ function estateDetails(record, view) {
   const detail = modulePanel(record.Nom || "Bien", true);
   renderFacts(detail, [["Adresse", record.Adresse],["Commune", record.Commune],["Catégorie",record.Categorie],
     ["Occupation", record.Occupation],["Responsable",view.agents.get(record.Responsable)]]);
+  // Open the matching property in Grist, where access rules govern the linked security records.
+  const securityLink = nativeAction("estate", "Transmetteurs et sécurisation");
+  if (documentUrl && Number.isSafeInteger(record.id) && record.id > 0) {
+    securityLink.hash = `a1.s82.r${record.id}`;
+  }
+  detail.append(securityLink);
   if (record.FicheSPI) {
     const fields = record.FicheSPI.split("\n").flatMap(line => {
       const split = line.indexOf(" · ");
