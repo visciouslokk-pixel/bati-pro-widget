@@ -13,6 +13,9 @@ const pageIcons = {
 const dossierModules = new Set(["works", "agents"]);
 const nextDue = (a,b) => (a.Echeance || Infinity) - (b.Echeance || Infinity);
 let moduleMode = "cards";
+const estateFilters = {name: "", street: "", town: "", category: "", occupancy: ""};
+const estatePageSize = 36;
+let estatePageIndex = 0;
 
 function currentLocation() {
   const values = new URLSearchParams(location.hash.slice(1));
@@ -474,6 +477,103 @@ function maintenanceEntry(row, label) {
   return link;
 }
 
+const addressAbbreviations = new Map([
+  ["r", "rue"], ["av", "avenue"], ["bd", "boulevard"], ["bld", "boulevard"], ["blvd", "boulevard"],
+  ["rte", "route"], ["ch", "chemin"], ["imp", "impasse"], ["pl", "place"], ["all", "allee"],
+]);
+const estateCollator = new Intl.Collator("fr", {sensitivity: "base", numeric: true});
+
+function estateWords(value) {
+  return filterText(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean);
+}
+
+function estateFacet(value) {
+  return estateWords(value).join(" ") || "_blank";
+}
+
+function estateAddressWords(value) {
+  return estateWords(value).flatMap(word => {
+    const suffix = word.match(/^(\d+)(bis|ter|quater)$/);
+    return suffix ? suffix.slice(1) : [addressAbbreviations.get(word) || word];
+  });
+}
+
+function searchEstateProperties(properties, filters) {
+  const name = estateWords(filters.name);
+  const street = estateAddressWords(filters.street);
+  return properties.filter(property => {
+    if (filters.town && estateFacet(property.Commune) !== filters.town) return false;
+    if (filters.category && estateFacet(property.Categorie) !== filters.category) return false;
+    if (filters.occupancy && estateFacet(property.Occupation) !== filters.occupancy) return false;
+    if (name.length) {
+      const identity = estateWords([property.Nom, property.FicheSPI].filter(Boolean).join(" ")).join(" ");
+      if (!name.every(word => identity.includes(word))) return false;
+    }
+    if (!street.length) return true;
+    const address = estateAddressWords(property.Adresse);
+    return street.every(word => /^\d+$/.test(word) ? address.includes(word) : address.some(part => part.includes(word)));
+  });
+}
+
+function estateFacetOptions(properties, column, allLabel) {
+  const labels = new Map();
+  for (const property of properties) {
+    const value = property[column]?.trim();
+    const key = estateFacet(value);
+    if (!labels.has(key)) labels.set(key, value || "Non renseigné");
+  }
+  const sorted = [...labels].sort((a, b) => estateCollator.compare(a[1], b[1]));
+  return [new Option(allLabel, ""), ...sorted.map(([key, label]) => new Option(label, key))];
+}
+
+function estateFilterForm(properties, onChange) {
+  const form = node("form", "estate-filters");
+  form.setAttribute("role", "search");
+  form.setAttribute("aria-label", "Recherche avancée des biens");
+  const controls = new Map();
+  for (const [key, label, options] of [
+    ["name", "Bien ou référence", "Nom ou référence SPI"],
+    ["town", "Commune", estateFacetOptions(properties, "Commune", "Toutes les communes")],
+    ["street", "Rue ou adresse", "Nom de la voie, avec ou sans numéro"],
+    ["category", "Type de bien", estateFacetOptions(properties, "Categorie", "Tous les types")],
+    ["occupancy", "Occupation", estateFacetOptions(properties, "Occupation", "Toutes les occupations")],
+  ]) {
+    const field = node("label", "estate-field");
+    const control = node(Array.isArray(options) ? "select" : "input", "control");
+    if (Array.isArray(options)) control.append(...options);
+    else {
+      control.type = "search";
+      control.placeholder = options;
+      control.autocomplete = "off";
+    }
+    if (Array.isArray(options) && !options.some(option => option.value === estateFilters[key])) estateFilters[key] = "";
+    control.value = estateFilters[key];
+    control.addEventListener(Array.isArray(options) ? "change" : "input", () => {
+      estateFilters[key] = control.value;
+      estatePageIndex = 0;
+      onChange();
+    });
+    controls.set(key, control);
+    field.append(node("span", "", label), control);
+    form.append(field);
+  }
+  const reset = node("button", "secondary", "Réinitialiser");
+  reset.type = "reset";
+  form.append(reset);
+  form.addEventListener("submit", event => event.preventDefault());
+  form.addEventListener("reset", event => {
+    event.preventDefault();
+    for (const [key, control] of controls) {
+      estateFilters[key] = "";
+      control.value = "";
+    }
+    estatePageIndex = 0;
+    onChange();
+    controls.get("name").focus();
+  });
+  return form;
+}
+
 function estatePage(root, id, view) {
   const linked = new Set(view.dossiers.map(record => record.Bien));
   const properties = data.Biens.filter(record => !view.agentId || linked.has(record.id) || record.Responsable === view.agentId);
@@ -482,16 +582,64 @@ function estatePage(root, id, view) {
     root.append(estateDetails(selected, view));
     return;
   }
-  const primary = modulePanel(readable(["Biens"]) ? "Biens (" + properties.length + ")" : "Biens");
-  if (!properties.length) {
-    primary.append(readable(["Biens"]) ? empty("Aucun bien à afficher", "Renseigner les biens dans Grist pour alimenter cette liste.")
-      : empty("Chargement ou accès indisponible"));
-  } else {
-    const list = node("div", "module-grid");
-    properties.forEach(row => list.append(cardLink("estate", row, propertyAddress(row), row.Categorie, id)));
-    primary.append(list);
-  }
+  const primary = modulePanel("Recherche avancée");
   root.append(primary);
+  if (!readable(["Biens"])) {
+    primary.append(empty("Chargement ou accès indisponible"));
+    return;
+  }
+  properties.sort((a, b) => estateCollator.compare(a.Commune || "", b.Commune || "")
+    || estateCollator.compare(a.Adresse || a.Nom || "", b.Adresse || b.Nom || ""));
+  const results = node("section", "estate-results");
+  const summary = node("p", "muted estate-results-summary");
+  summary.setAttribute("role", "status");
+  summary.tabIndex = -1;
+  const content = node("div");
+  results.append(summary, content);
+  let matches = [];
+
+  function showResults(focus = false) {
+    const last = Math.max(0, Math.ceil(matches.length / estatePageSize) - 1);
+    estatePageIndex = Math.min(estatePageIndex, last);
+    const start = estatePageIndex * estatePageSize;
+    const page = matches.slice(start, start + estatePageSize);
+    const suffix = matches.length === 1 ? " bien trouvé" : " biens trouvés";
+    summary.textContent = matches.length + suffix + " sur " + properties.length
+      + (last ? " · " + (start + 1) + " à " + (start + page.length) : "");
+    content.replaceChildren();
+    if (!page.length) {
+      content.append(properties.length ? empty("Aucun bien ne correspond aux filtres", "Modifiez un critère ou réinitialisez la recherche.")
+        : empty("Aucun bien à afficher"));
+      return;
+    }
+    const list = node("div", "module-grid");
+    for (const row of page) list.append(cardLink("estate", row, propertyAddress(row), row.Categorie, id));
+    content.append(list);
+    if (last) {
+      const pager = node("nav", "estate-pager");
+      pager.setAttribute("aria-label", "Pages des biens");
+      for (const [label, delta] of [["Précédent", -1], ["Suivant", 1]]) {
+        const button = node("button", "secondary", label);
+        button.type = "button";
+        button.disabled = estatePageIndex + delta < 0 || estatePageIndex + delta > last;
+        button.addEventListener("click", () => {
+          estatePageIndex += delta;
+          showResults(true);
+        });
+        pager.append(button);
+      }
+      content.append(pager);
+    }
+    if (focus) summary.focus();
+  }
+
+  function updateResults() {
+    matches = searchEstateProperties(properties, estateFilters);
+    showResults();
+  }
+
+  primary.append(estateFilterForm(properties, updateResults), results);
+  updateResults();
 }
 
 function estateDetails(record, view) {

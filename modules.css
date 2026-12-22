@@ -51,3 +51,13 @@
 .record-stat:hover, .trade-card[aria-current] { border-color: var(--teal) }
 .module-grid .trade-card { min-height: 54px }
 .trade-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 650; font-size: .86rem }
+.estate-filters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); align-items: end;
+  gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--mint);
+}
+.estate-field { display: grid; gap: 5px; min-width: 0; font-size: .8rem; font-weight: 650 }
+.estate-field .control { width: 100%; max-width: none; min-width: 0; font: inherit; font-weight: 400; color: var(--ink) }
+.estate-filters > .secondary { justify-self: start }
+.estate-results-summary { margin: 14px 0 10px; font-weight: 650 }
+.estate-pager { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px }
+.estate-pager button:disabled { opacity: .48; cursor: default }
