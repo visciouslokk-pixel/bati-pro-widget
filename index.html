@@ -541,7 +541,7 @@ function readSectorRecords(rows) {
 function connect() {
   if (!embedded) return;
   const api = document.createElement("script");
-  api.src = "grist-plugin-api.js";
+  api.src = "grist-plugin-api.js?v=20261222-2";
   api.onload = () => {
     window.grist.ready({requiredAccess: "read table"});
     let receivedRecords = false;
