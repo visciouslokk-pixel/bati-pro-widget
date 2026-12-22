@@ -221,7 +221,7 @@ select.control { display: inline-block; max-width: 206px; color: var(--ink); fon
     </div>
   </main>
 </div>
-<script src="modules.js?v=2"></script>
+<script src="modules.js?v=3"></script>
 <script>
 "use strict";
 
@@ -244,7 +244,7 @@ function gristDocumentUrl() {
 const documentUrl = gristDocumentUrl();
 const routes = {home: 13, agents: 2, search: 3, works: 4, maintenance: 7, calendar: 8, estate: 9, bpu: 10, guide: 11, create: 12};
 const requiredSources = ["Dossiers", "Biens", "Agents", "Passages", "Reserves"];
-const sources = [...requiredSources, "Equipements", "Controles_BPU"];
+const sources = [...requiredSources, "Batiments", "Equipements", "Documents", "Commandes", "Tarifs", "Controles_BPU"];
 const data = Object.fromEntries(sources.map(table => [table, []]));
 const failed = new Set();
 const embedded = window.parent !== window && location.protocol !== "file:" && !["localhost", "127.0.0.1"].includes(location.hostname);
@@ -491,7 +491,7 @@ function renderSearch(view) {
   const dossiers = view.dossiers.filter(record => filterText(record.Recherche || record.Nom).includes(query)).slice(0, 8);
   const linked = new Set(view.dossiers.map(record => record.Bien));
   const properties = data.Biens.filter(record => (!view.agentId || linked.has(record.id) || record.Responsable === view.agentId)
-    && filterText([record.Nom,record.Adresse,record.Commune].join(" ")).includes(query)).slice(0, 8);
+    && filterText([record.Nom,record.Adresse,record.Commune,record.FicheSPI].join(" ")).includes(query)).slice(0, 8);
   const matches = [
     ...dossiers.map(row => linkTo(dossierRoute(row), row.Nom || "Dossier", "", row.id)),
     ...properties.map(row => linkTo("estate", [row.Nom,row.Adresse].filter(Boolean).join(" · "), "", row.id)),

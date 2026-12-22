@@ -220,7 +220,20 @@ function dossierDetails(record, view) {
     const related = view.passages.filter(passage => passage.Dossier === record.id);
     appendRows(detail, "Passages", related.map(row => [row.Nom || "Passage", [displayDate(row.PrevuLe),row.DateSuivi].filter(Boolean).join(" · ")]));
   }
-  appendRows(detail, "Réserves", view.reserves.filter(row => row.Dossier === record.id).map(row => [row.Nom || "Réserve", row.Statut]));
+  appendRows(detail, "Actions et réserves", view.reserves.filter(row => row.Dossier === record.id)
+    .map(row => [row.Nom || "Réserve", [row.Statut, row.Action].filter(Boolean).join(" · ")]));
+  if (record.Nature === "Maintenance") {
+    const relevantEquipment = data.Equipements.filter(item => item.Bien === record.Bien && item.Famille === record.Type);
+    appendRows(detail, "Équipements du contrat", relevantEquipment
+      .map(item => [item.Nom || "Équipement", item.Localisation || ""]));
+    appendRows(detail, "Commandes reprises", data.Commandes.filter(item => item.Dossier === record.id)
+      .map(item => [item.Numero || "Commande", [typeof item.Montant === "number" && item.Montant > 0 ? money.format(item.Montant) : "Montant à confirmer",
+        item.DatePiece ? displayDate(item.DatePiece) : "", "Historique à valider"].filter(Boolean).join(" · ")]));
+    appendRows(detail, "Tarifs de référence 2026", data.Tarifs.filter(item => item.Dossier === record.id)
+      .map(item => [[item.Article, item.Designation].filter(Boolean).join(" · "),
+        [typeof item.PU === "number" ? money.format(item.PU) + " HT" : "", item.Unite].filter(Boolean).join(" / ")]));
+  }
+  appendDocuments(detail, data.Documents.filter(item => item.Dossier === record.id));
   detail.append(nativeAction(dossierRoute(record), "Gérer le dossier dans Grist"));
   return detail;
 }
@@ -234,6 +247,31 @@ function appendRows(root, label, rows) {
     const entry = node("div", "module-list-link");
     entry.append(node("strong","",title), node("span","caption",caption || ""));
     list.append(entry);
+  }
+  section.append(list);
+  root.append(section);
+}
+
+function appendDocuments(root, documents) {
+  if (!documents.length) return;
+  const section = node("details", "module-section");
+  section.append(node("summary", "", "Références documentaires (" + documents.length + ")"));
+  const list = node("div", "module-list");
+  for (const documentRow of documents) {
+    let source;
+    try {
+      source = new URL(documentRow.Lien);
+      if (source.origin !== "https://grist.grandlyon.fr" || source.username || source.password) source = null;
+    } catch {
+      source = null;
+    }
+    const label = documentRow.Nom || "Document";
+    const item = node(source ? "a" : "span", "module-list-link", label);
+    if (source) {
+      item.href = source.href;
+      item.target = "_top";
+    }
+    list.append(item);
   }
   section.append(list);
   root.append(section);
@@ -261,6 +299,18 @@ function estateDetails(record, view) {
   const detail = modulePanel(record.Nom || "Bien", true);
   renderFacts(detail, [["Adresse", record.Adresse],["Commune", record.Commune],["Catégorie",record.Categorie],
     ["Occupation", record.Occupation],["Responsable",view.agents.get(record.Responsable)]]);
+  if (record.FicheSPI) {
+    const fields = record.FicheSPI.split("\n").flatMap(line => {
+      const split = line.indexOf(" · ");
+      return split > 0 ? [[line.slice(0, split), line.slice(split + 3)]] : [];
+    });
+    const section = node("section", "module-section");
+    section.append(node("h3", "", "Inventaire SPI"));
+    renderFacts(section, fields);
+    detail.append(section);
+  }
+  appendRows(detail, "Bâtiments", data.Batiments.filter(item => item.Bien === record.id)
+    .map(item => [item.Nom, item.Designation || ""]));
   const equipment = data.Equipements.filter(item => item.Bien === record.id);
   appendRows(detail, "Équipements", equipment.map(item => [item.Nom || "Équipement", [item.Famille,item.Localisation].filter(Boolean).join(" · ")]));
   const related = view.dossiers.filter(item => item.Bien === record.id);
@@ -270,6 +320,7 @@ function estateDetails(record, view) {
     for (const row of related) section.append(linkTo(dossierRoute(row), row.Nom || "Dossier", "module-list-link", row.id));
     detail.append(section);
   }
+  appendDocuments(detail, data.Documents.filter(item => item.Bien === record.id && !item.Dossier));
   return detail;
 }
 
