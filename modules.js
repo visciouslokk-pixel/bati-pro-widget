@@ -10,7 +10,7 @@ const pageIcons = {
   works: "work", maintenance: "tool", estate: "site", bpu: "doc",
   agents: "loop", calendar: "tool", create: "add", guide: "doc",
 };
-const dossierModules = new Set(["works", "maintenance", "agents"]);
+const dossierModules = new Set(["works", "agents"]);
 const nextDue = (a,b) => (a.Echeance || Infinity) - (b.Echeance || Infinity);
 let moduleMode = "cards";
 
@@ -21,21 +21,27 @@ function currentLocation() {
   return {
     page: Object.hasOwn(pageLabels, page) ? page : "home",
     id: Number.isSafeInteger(id) && id > 0 ? id : 0,
+    section: values.get("section"),
+    corps: Number(values.get("corps")) || 0,
   };
 }
 
-function moduleHref(page, id = 0) {
+function moduleHref(page, id = 0, section = "", corps = 0) {
   const params = new URLSearchParams(location.hash.slice(1));
   params.set("vue", page);
   if (id > 0) params.set("fiche", String(id));
   else params.delete("fiche");
+  if (section) params.set("section", section);
+  else params.delete("section");
+  if (corps > 0) params.set("corps", String(corps));
+  else params.delete("corps");
   return "#" + params.toString();
 }
 
-function goTo(page, id = 0) {
+function goTo(page, id = 0, section = "", corps = 0) {
   if (page !== currentLocation().page) moduleMode = "cards";
   element("search").value = "";
-  const href = moduleHref(page, id);
+  const href = moduleHref(page, id, section, corps);
   if (location.hash !== href) history.pushState(null, "", href);
   render();
   const focus = id > 0 ? element("record-title") : element("page-title");
@@ -63,7 +69,7 @@ function renderPage(view) {
   if (dossierModules.has(page)) {
     dossiersPage(root, page, id, view);
   } else {
-    const pages = {estate: estatePage, bpu: bpuPage, calendar: calendarPage, create: createPage, guide: guidePage};
+    const pages = {estate: estatePage, maintenance: maintenancePage, bpu: bpuPage, calendar: calendarPage, create: createPage, guide: guidePage};
     pages[page](root, id, view);
   }
 }
@@ -102,7 +108,7 @@ function renderFacts(details, values) {
   const facts = node("dl", "facts");
   for (const [label, value] of values) {
     const box = node("div");
-    box.append(node("dt", "", label), node("dd", "", value || "—"));
+    box.append(node("dt", "", label), node("dd", "", value === 0 ? "0" : value || "—"));
     facts.append(box);
   }
   details.append(facts);
@@ -127,20 +133,49 @@ function dossierRoute(dossier) {
   return dossier.Nature === "Maintenance" ? "maintenance" : "works";
 }
 
+function detailLink(page, id, section, label, style = "secondary", corps = 0) {
+  const link = node("a", style, label);
+  link.href = moduleHref(page, id, section, corps);
+  link.addEventListener("click", event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    goTo(page, id, section, corps);
+  });
+  return link;
+}
+
+function recordTabs(page, id, current, options, corps = 0) {
+  const tabs = node("nav", "module-tabs");
+  tabs.setAttribute("aria-label", "Sections de la fiche");
+  for (const [section, label] of options) {
+    const link = detailLink(page, id, section, label, "section-tab", corps);
+    if (section === current) link.setAttribute("aria-current", "page");
+    tabs.append(link);
+  }
+  return tabs;
+}
+
+function recordSheet(page, title, caption) {
+  const detail = modulePanel(title, true);
+  detail.classList.add("record-sheet");
+  const heading = detail.querySelector(".module-heading");
+  const back = linkTo(page, page === "estate" ? "← Liste des biens" : "← Bâtiments suivis", "text-link");
+  detail.prepend(back);
+  if (caption) heading.append(node("p", "record-caption", caption));
+  return detail;
+}
+
 function dossiersPage(root, page, id, view) {
   const works = page === "works";
-  const maintenance = page === "maintenance";
-  const title = works ? "Chantiers" : maintenance ? "Dossiers de maintenance" : "Dossiers du secteur";
+  const title = works ? "Chantiers" : "Dossiers du secteur";
   const countable = readable(["Dossiers"]);
   let records = [...view.dossiers];
-  if (works || maintenance) records = records.filter(record => record.Nature === (works ? "Chantier" : "Maintenance"));
+  if (works) records = records.filter(record => record.Nature === "Chantier");
   records.sort(nextDue);
   const primary = modulePanel(countable ? title + " (" + records.length + ")" : title);
   workspaceIntro(root, page, title,
-    maintenance ? "Suivre les contrôles, les équipements et les prochaines interventions."
-      : works ? "Consulter les dossiers, les prochaines actions et le suivi financier."
-        : "Choisir un responsable en haut de page pour afficher ses dossiers.",
-    maintenance ? [linkTo("calendar", "Voir l’agenda", "secondary")] : []);
+    works ? "Consulter les dossiers, les prochaines actions et le suivi financier."
+      : "Choisir un responsable en haut de page pour afficher ses dossiers.");
   if (!records.length) {
     primary.append(countable ? empty("Aucun dossier à afficher", "Les dossiers créés dans Bâti Pro seront visibles ici.")
       : empty("Chargement ou accès indisponible"));
@@ -148,7 +183,7 @@ function dossiersPage(root, page, id, view) {
     if (works) primary.append(modeButtons());
     const list = works && moduleMode === "status" ? dossierStatusColumns(records, id, view) : node("div", "module-grid");
     if (!works || moduleMode !== "status") {
-      records.forEach(record => list.append(cardLink(page, record, dossierSubtitle(record, view), record.Statut, id)));
+      records.forEach(record => list.append(cardLink(dossierRoute(record), record, dossierSubtitle(record, view), record.Statut, id)));
     }
     primary.append(list);
   }
@@ -202,8 +237,7 @@ function dossierDetails(record, view) {
     ["Responsable", view.agents.get(record.Responsable)],
     ["Suppléant", record.RelaisActif ? view.agents.get(record.Suppleant) : ""],
     ["Échéance", displayDate(record.Echeance)],
-    [record.Nature === "Maintenance" ? "Prochaine maintenance" : "Avancement",
-      record.Nature === "Maintenance" ? displayDate(record.EntretienSuivant) : amount(record.Avancement) + " %"],
+    ["Avancement", amount(record.Avancement) + " %"],
   ]);
   if (record.Description) appendNote(detail, "Description", record.Description);
   appendNote(detail, "Prochaine action", record.ProchaineAction);
@@ -216,29 +250,15 @@ function dossierDetails(record, view) {
     ["Facturé", money.format(amount(record.Facture))], ["Reste à facturer", money.format(amount(record.Reste))],
   ]);
   detail.append(finance);
-  if (record.Nature === "Maintenance") {
-    const related = view.passages.filter(passage => passage.Dossier === record.id);
-    appendRows(detail, "Passages", related.map(row => [row.Nom || "Passage", [displayDate(row.PrevuLe),row.DateSuivi].filter(Boolean).join(" · ")]));
-  }
   appendRows(detail, "Actions et réserves", view.reserves.filter(row => row.Dossier === record.id)
     .map(row => [row.Nom || "Réserve", [row.Statut, row.Action].filter(Boolean).join(" · ")]));
-  if (record.Nature === "Maintenance") {
-    const relevantEquipment = data.Equipements.filter(item => item.Bien === record.Bien && item.Famille === record.Type);
-    appendRows(detail, "Équipements du contrat", relevantEquipment
-      .map(item => [item.Nom || "Équipement", item.Localisation || ""]));
-    appendRows(detail, "Commandes reprises", data.Commandes.filter(item => item.Dossier === record.id)
-      .map(item => [item.Numero || "Commande", [typeof item.Montant === "number" && item.Montant > 0 ? money.format(item.Montant) : "Montant à confirmer",
-        item.DatePiece ? displayDate(item.DatePiece) : "", "Historique à valider"].filter(Boolean).join(" · ")]));
-    appendRows(detail, "Tarifs de référence 2026", data.Tarifs.filter(item => item.Dossier === record.id)
-      .map(item => [[item.Article, item.Designation].filter(Boolean).join(" · "),
-        [typeof item.PU === "number" ? money.format(item.PU) + " HT" : "", item.Unite].filter(Boolean).join(" / ")]));
-  }
   appendDocuments(detail, data.Documents.filter(item => item.Dossier === record.id));
   detail.append(nativeAction(dossierRoute(record), "Gérer le dossier dans Grist"));
   return detail;
 }
 
-function appendRows(root, label, rows) {
+function appendRows(root, label, rows, emptyLabel = "") {
+  if (!rows.length && emptyLabel) root.append(empty(emptyLabel));
   if (!rows.length) return;
   const section = node("section","module-section");
   section.append(node("h3","",label));
@@ -252,9 +272,10 @@ function appendRows(root, label, rows) {
   root.append(section);
 }
 
-function appendDocuments(root, documents) {
+function appendDocuments(root, documents, expanded = false) {
   if (!documents.length) return;
   const section = node("details", "module-section");
+  section.open = expanded;
   section.append(node("summary", "", "Références documentaires (" + documents.length + ")"));
   const list = node("div", "module-list");
   for (const documentRow of documents) {
@@ -277,11 +298,184 @@ function appendDocuments(root, documents) {
   root.append(section);
 }
 
+const maintenanceSections = [
+  ["overview", "Vue d’ensemble"], ["contrats", "Préventif & contrats"], ["marches", "Marchés"],
+  ["correctif", "Actions & correctif"], ["planning", "Planning"], ["equipements", "Équipements"],
+  ["commandes", "Commandes"], ["documents", "Documents"], ["tarifs", "BPU historique"],
+];
+const titleOfTrade = row => row.Type || row.Nom || "Corps d’état à renseigner";
+
+function maintenancePage(root, id, view) {
+  const dossiers = view.dossiers.filter(row => row.Nature === "Maintenance");
+  const groups = new Map();
+  for (const row of dossiers) {
+    const key = row.Batiment ? "batiment:" + row.Batiment : row.Bien ? "bien:" + row.Bien : "dossier:" + row.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const sites = [...groups.values()].map(rows => {
+    const first = rows[0];
+    const building = data.Batiments.find(row => row.id === first.Batiment);
+    const property = data.Biens.find(row => row.id === first.Bien);
+    return {
+      id: first.id,
+      building,
+      property,
+      address: [property?.Adresse, property?.Commune].filter(Boolean).join(" · "),
+      Nom: building?.Designation || building?.Nom || property?.Nom || first.Nom || "Bâtiment à rattacher",
+      rows: [...rows].sort((a, b) => titleOfTrade(a).localeCompare(titleOfTrade(b), "fr")),
+    };
+  }).sort((a, b) => a.Nom.localeCompare(b.Nom, "fr"));
+  const site = sites.find(item => item.rows.some(row => row.id === id));
+  if (site) {
+    root.append(maintenanceDetails(site, id, view));
+    return;
+  }
+  workspaceIntro(root, "maintenance", "Bâtiments suivis", "Choisir un bâtiment pour consulter ses corps d’état, ses passages et ses actions.",
+    [linkTo("calendar", "Agenda général", "secondary")]);
+  const panel = modulePanel(readable(["Dossiers"]) ? "Bâtiments (" + sites.length + ")" : "Bâtiments");
+  const cards = node("div", "module-grid");
+  for (const item of sites) {
+    const ids = new Set(item.rows.map(row => row.id));
+    const open = view.reserves.filter(row => ids.has(row.Dossier) && row.Statut !== "Levée").length;
+    const card = linkTo("maintenance", "", "card site-card", item.id);
+    card.append(icon("site", "section-icon"), node("strong", "", item.Nom), node("span", "muted", item.address),
+      node("span", "site-summary", new Set(item.rows.map(titleOfTrade)).size + " corps d’état · " + open + " actions ouvertes"),
+      node("span", "text-link", "Ouvrir la fiche →"));
+    cards.append(card);
+  }
+  panel.append(sites.length ? cards : empty(readable(["Dossiers"]) ? "Aucun bâtiment suivi" : "Chargement ou accès indisponible"));
+  root.append(panel);
+}
+
+function maintenanceDetails(site, id, view) {
+  const location = currentLocation();
+  const section = maintenanceSections.some(([key]) => key === location.section) ? location.section : "overview";
+  const selectedTrade = site.rows.find(row => row.id === location.corps);
+  const rows = selectedTrade && section !== "overview" ? site.rows.filter(row => titleOfTrade(row) === titleOfTrade(selectedTrade)) : site.rows;
+  const lookup = new Map(rows.map(row => [row.id, row]));
+  const trade = row => titleOfTrade(lookup.get(row.Dossier) || {});
+  const scope = table => table.filter(row => lookup.has(row.Dossier));
+  const detail = recordSheet("maintenance", site.Nom, site.address);
+  detail.append(recordTabs("maintenance", id, section, maintenanceSections, selectedTrade?.id));
+  const actions = scope(view.reserves);
+  const passages = scope(view.passages);
+  const openActions = actions.filter(row => row.Statut !== "Levée");
+  const nextVisits = passages.filter(row => ["En retard", "À venir", "À confirmer"].includes(row.DateSuivi))
+    .sort((a, b) => (a.PrevuLe || Infinity) - (b.PrevuLe || Infinity));
+  const visits = list => list.map(row => [row.Nom || "Passage",
+    [trade(row), displayDate(row.PrevuLe), row.DateSuivi || row.Statut,
+      row.RealiseLe ? "Réalisé le " + displayDate(row.RealiseLe) : "", row.Rapport, row.RapportJoint ? "Rapport en pièce jointe Grist" : ""].filter(Boolean).join(" · ")]);
+  const corrections = list => list.map(row => [row.Nom || "Action",
+    [trade(row), row.Statut, row.Action, row.Echeance ? "Échéance " + displayDate(row.Echeance) : "",
+      row.LeveeLe ? "Levée le " + displayDate(row.LeveeLe) : "", row.Preuve, row.PreuveJointe ? "Preuve en pièce jointe Grist" : ""].filter(Boolean).join(" · ")]);
+  if (section !== "overview" && section !== "contrats") {
+    const label = node("label", "trade-filter", "Corps d’état");
+    const filter = node("select", "control");
+    const trades = new Map(site.rows.map(row => [titleOfTrade(row), row.id]));
+    filter.append(new Option("Tous les corps d’état", ""), ...[...trades].map(([name, value]) => new Option(name, value)));
+    filter.value = selectedTrade ? String(trades.get(titleOfTrade(selectedTrade))) : "";
+    filter.addEventListener("change", () => goTo("maintenance", id, section, Number(filter.value)));
+    label.append(filter);
+    detail.append(label);
+  }
+  if (section === "overview") {
+    const stats = node("div", "record-stats");
+    for (const [tab, count, label] of [
+      ["contrats", new Set(site.rows.map(titleOfTrade)).size, "Corps d’état"],
+      ["correctif", openActions.length, "Actions à suivre"],
+      ["planning", nextVisits.length, "Passages à suivre"],
+      ["planning", passages.filter(row => row.RealiseLe && !row.Rapport && !row.RapportJoint).length, "Rapports attendus"],
+    ]) {
+      const link = detailLink("maintenance", id, tab, "", "record-stat");
+      link.append(node("strong", "", String(count)), node("span", "", label));
+      stats.append(link);
+    }
+    detail.append(stats);
+    const due = [...openActions].sort(nextDue).slice(0, 5);
+    appendRows(detail, "Actions à suivre", corrections(due), "Aucune action ouverte");
+    appendRows(detail, "Prochains passages", visits(nextVisits.slice(0, 5)), "Aucun passage à suivre");
+    if (site.property) detail.append(linkTo("estate", "Voir la fiche du bien →", "text-link", site.property.id));
+  }
+  if (section === "contrats") {
+    const tradeCards = node("div", "module-grid");
+    const seen = new Set();
+    for (const row of site.rows) {
+      const name = titleOfTrade(row);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const card = detailLink("maintenance", id, section, name, "card trade-card", row.id);
+      if (selectedTrade && name === titleOfTrade(selectedTrade)) card.setAttribute("aria-current", "true");
+      tradeCards.append(card);
+    }
+    detail.append(tradeCards);
+    if (selectedTrade) {
+      for (const row of rows) {
+        const contract = node("section", "module-section record-block");
+        contract.append(node("h3", "", titleOfTrade(row)), badge(row.Statut));
+        renderFacts(contract, [["Responsable", view.agents.get(row.Responsable)],
+          ["Fréquence", row.FrequenceMois ? row.FrequenceMois + " mois" : ""],
+          ["Prochain entretien", displayDate(row.EntretienSuivant)], ["Échéance", displayDate(row.Echeance)]]);
+        appendNote(contract, "Contrat et consignes", row.Description);
+        appendNote(contract, "Prochaine action", row.ProchaineAction);
+        appendNote(contract, "Blocage", row.Blocage);
+        contract.append(maintenanceEntry(row, "Modifier le contrat dans Grist"));
+        detail.append(contract);
+      }
+    }
+  }
+  if (section === "marches") appendRows(detail, "Marchés, lots et titulaires",
+    scope(data.Marches).map(row => [[row.Numero, row.Lot].filter(Boolean).join(" · ") || "Marché",
+      [trade(row), row.Titulaire, row.Objet].filter(Boolean).join(" · ")]), "Aucun marché associé");
+  if (section === "correctif") appendRows(detail, "Actions et réserves", corrections([...actions].sort(nextDue)), "Aucune action enregistrée");
+  if (section === "planning") {
+    appendRows(detail, "Passages et rapports", visits([...passages].sort((a,b) => (a.PrevuLe || Infinity) - (b.PrevuLe || Infinity))), "Aucun passage enregistré");
+    detail.append(linkTo("calendar", "Voir l’agenda général", "secondary"));
+  }
+  if (section === "equipements") {
+    const equipment = data.Equipements.filter(row => (site.building && row.Batiment
+      ? row.Batiment === site.building.id : site.property && row.Bien === site.property.id)
+      && (!selectedTrade || row.Famille === titleOfTrade(selectedTrade)));
+    appendRows(detail, "Équipements", equipment.map(row => [row.Nom || "Équipement", [
+      row.Famille, row.Localisation, row.Reference, row.DonneesMaintenance,
+    ].filter(Boolean).join(" · ")]), "Aucun équipement associé");
+  }
+  if (section === "commandes") appendRows(detail, "Commandes",
+    scope(data.Commandes).map(row => [row.Numero || "Commande", [trade(row), displayDate(row.DatePiece),
+      amount(row.Montant) > 0 ? money.format(amount(row.Montant)) : "Montant à confirmer", row.Etat].filter(Boolean).join(" · ")]),
+    "Aucune commande enregistrée");
+  if (section === "documents") {
+    const documents = scope(data.Documents);
+    if (documents.length) appendDocuments(detail, documents, true);
+    else detail.append(empty("Aucun document associé"));
+  }
+  if (section === "tarifs") appendRows(detail, "BPU historique",
+    scope(data.Tarifs).map(row => [[row.Article, row.Designation].filter(Boolean).join(" · "),
+      [trade(row), typeof row.PU === "number" ? money.format(row.PU) + " HT" : "", row.Unite].filter(Boolean).join(" · ")]),
+    "Aucun tarif de référence");
+  if (["correctif", "planning"].includes(section)) {
+    const management = node("section", "module-section record-block");
+    management.append(node("h3", "", section === "planning" ? "Saisir un passage ou un rapport" : "Saisir une action ou une preuve de levée"));
+    for (const row of rows) management.append(maintenanceEntry(row, titleOfTrade(row)));
+    detail.append(management);
+  }
+  return detail;
+}
+
+function maintenanceEntry(row, label) {
+  const link = nativeAction("maintenance", label);
+  if (documentUrl) link.hash = `a1.s72.r${row.id}`;
+  return link;
+}
+
 function estatePage(root, id, view) {
   const linked = new Set(view.dossiers.map(record => record.Bien));
   const properties = data.Biens.filter(record => !view.agentId || linked.has(record.id) || record.Responsable === view.agentId);
-  workspaceIntro(root, "estate", "Patrimoine", "Accéder aux fiches des biens, à leurs équipements et aux dossiers associés.",
-    [nativeAction("estate", "Gérer les biens dans Grist")]);
+  const selected = properties.find(row => row.id === id);
+  if (selected) {
+    root.append(estateDetails(selected, view));
+    return;
+  }
   const primary = modulePanel(readable(["Biens"]) ? "Biens (" + properties.length + ")" : "Biens");
   if (!properties.length) {
     primary.append(readable(["Biens"]) ? empty("Aucun bien à afficher", "Renseigner les biens dans Grist pour alimenter cette liste.")
@@ -291,50 +485,69 @@ function estatePage(root, id, view) {
     properties.forEach(row => list.append(cardLink("estate", row, [row.Adresse,row.Commune].filter(Boolean).join(" · "), row.Categorie, id)));
     primary.append(list);
   }
-  const selected = properties.find(row => row.id === id);
-  twoPanes(root, primary, selected ? estateDetails(selected, view) : null);
+  root.append(primary);
 }
 
 function estateDetails(record, view) {
-  const detail = modulePanel(record.Nom || "Bien", true);
-  renderFacts(detail, [["Adresse", record.Adresse],["Commune", record.Commune],["Catégorie",record.Categorie],
-    ["Occupation", record.Occupation],["Responsable",view.agents.get(record.Responsable)]]);
-  // Open the matching property in Grist, where access rules govern the linked security records.
-  const securityLink = nativeAction("estate", "Transmetteurs et sécurisation");
-  if (documentUrl && Number.isSafeInteger(record.id) && record.id > 0) {
-    securityLink.hash = `a1.s82.r${record.id}`;
-  }
-  detail.append(securityLink);
-  if (record.FicheSPI) {
-    const fields = record.FicheSPI.split("\n").flatMap(line => {
+  const tabs = [["identite", "Identité"], ["batiments", "Bâtiments & équipements"], ["dossiers", "Dossiers liés"],
+    ["documents", "Documents"], ["securisation", "Sécurisation"]];
+  const current = currentLocation().section;
+  const sectionName = tabs.some(([key]) => key === current) ? current : "identite";
+  const detail = recordSheet("estate", record.Nom || "Bien", [record.Adresse, record.Commune].filter(Boolean).join(" · "));
+  if (record.Occupation) detail.querySelector(".module-heading").append(badge(record.Occupation));
+  detail.append(recordTabs("estate", record.id, sectionName, tabs));
+  if (sectionName === "identite") {
+    const identity = node("section", "module-section record-block");
+    identity.append(node("h3", "", "Identification du bien"));
+    renderFacts(identity, [["Adresse", record.Adresse],["Commune", record.Commune],["Catégorie",record.Categorie],
+      ["Occupation", record.Occupation],["Responsable",view.agents.get(record.Responsable)]]);
+    detail.append(identity);
+    const fields = (record.FicheSPI || "").split("\n").flatMap(line => {
       const split = line.indexOf(" · ");
       return split > 0 ? [[line.slice(0, split), line.slice(split + 3)]] : [];
     });
-    const section = node("section", "module-section");
-    section.append(node("h3", "", "Inventaire SPI"));
-    renderFacts(section, fields);
-    detail.append(section);
+    if (fields.length) {
+      const inventory = node("section", "module-section record-block");
+      inventory.append(node("h3", "", "Inventaire SPI"));
+      renderFacts(inventory, fields);
+      detail.append(inventory);
+    }
   }
-  appendRows(detail, "Bâtiments", data.Batiments.filter(item => item.Bien === record.id)
-    .map(item => [item.Nom, item.Designation || ""]));
-  const equipment = data.Equipements.filter(item => item.Bien === record.id);
-  appendRows(detail, "Équipements", equipment.map(item => [item.Nom || "Équipement", [item.Famille,item.Localisation].filter(Boolean).join(" · ")]));
-  const related = view.dossiers.filter(item => item.Bien === record.id);
-  if (related.length) {
-    const section = node("section", "module-section");
-    section.append(node("h3","","Dossiers liés"));
-    for (const row of related) section.append(linkTo(dossierRoute(row), row.Nom || "Dossier", "module-list-link", row.id));
-    detail.append(section);
+  if (sectionName === "batiments") {
+    appendRows(detail, "Bâtiments", data.Batiments.filter(item => item.Bien === record.id)
+      .map(item => [item.Designation || item.Nom, item.Designation && item.Designation !== item.Nom ? item.Nom : ""]), "Aucun bâtiment rattaché");
+    const equipment = data.Equipements.filter(item => item.Bien === record.id);
+    appendRows(detail, "Équipements", equipment.map(item => [item.Nom || "Équipement", [item.Famille,item.Localisation].filter(Boolean).join(" · ")]),
+      "Aucun équipement rattaché");
   }
-  appendDocuments(detail, data.Documents.filter(item => item.Bien === record.id && !item.Dossier));
+  if (sectionName === "dossiers") {
+    const related = view.dossiers.filter(item => item.Bien === record.id);
+    const records = node("section", "module-list");
+    for (const row of related) records.append(row.Nature === "Maintenance"
+      ? detailLink("maintenance", row.id, "contrats", titleOfTrade(row), "module-list-link", row.id)
+      : linkTo("works", row.Nom || "Dossier", "module-list-link", row.id));
+    detail.append(related.length ? records : empty("Aucun dossier lié"));
+  }
+  if (sectionName === "documents") {
+    const documents = data.Documents.filter(item => item.Bien === record.id && !item.Dossier);
+    if (documents.length) appendDocuments(detail, documents, true);
+    else detail.append(empty("Aucun document associé"));
+  }
+  if (sectionName === "securisation") {
+    const security = node("section", "module-section record-block");
+    const link = nativeAction("estate", "Transmetteurs et sécurisation dans Grist");
+    if (documentUrl) link.hash = `a1.s82.r${record.id}`;
+    security.append(node("h3", "", "Accès habilité"),
+      node("p", "", "Consulter les interventions de sécurisation et les transmetteurs de ce bien dans l’espace protégé."), link);
+    detail.append(security);
+  }
   return detail;
 }
 
 function bpuPage(root, id, view) {
   const ids = new Set(view.dossiers.map(row => row.id));
   const rows = data.Controles_BPU.filter(row => ids.has(row.Dossier));
-  workspaceIntro(root, "bpu", "Contrôles des devis", "Connexion à venir. Les contrôles saisis dans Grist se consultent ici.",
-    [nativeAction("bpu", "Gérer les contrôles dans Grist")]);
+  workspaceIntro(root, "bpu", "Contrôles des devis", "Connexion à venir. Les contrôles saisis dans Grist se consultent ici.");
   const primary = modulePanel(readable(["Controles_BPU"]) ? "Contrôles (" + rows.length + ")" : "Contrôles");
   if (!rows.length) {
     primary.append(readable(["Controles_BPU"]) ? empty("Aucun contrôle enregistré") : empty("Chargement ou accès indisponible"));
@@ -373,7 +586,7 @@ function calendarPage(root, id, view) {
       const section = node("section","module-section");
       section.append(node("h3","",month));
       for (const passage of passages) {
-        const entry = linkTo("maintenance", "", "event", passage.Dossier || 0);
+        const entry = detailLink("maintenance", passage.Dossier || 0, "planning", "", "event", passage.Dossier);
         const title = node("div");
         title.append(node("strong","",passage.Nom || "Passage"),
           node("span","muted",view.dossiers.find(row => row.id === passage.Dossier)?.Nom || ""));

@@ -28,3 +28,26 @@
 .module-list .caption { color: var(--muted); font-size: .75rem }
 .module-section { display: grid; gap: 6px }
 @media (max-width: 1000px) { .module-layout { grid-template-columns: minmax(0, 1fr) } }
+.record-sheet { padding: clamp(14px, 2.8vw, 28px); gap: 18px }
+.record-sheet > .text-link, .record-sheet > .secondary { justify-self: start }
+.record-sheet .module-heading { display: grid; justify-items: start; gap: 6px; margin: 0 }
+.module .record-sheet .module-heading h2 { font-size: clamp(1.35rem, 3vw, 2rem) }
+.record-caption { margin: 0; font-size: .95rem }
+.section-tab { color: var(--muted); border-radius: 7px; padding: 8px 11px; font-size: .84rem; font-weight: 650 }
+.section-tab[aria-current], .section-tab:hover { color: var(--teal); background: var(--mint) }
+.record-block { border: 1px solid var(--line); border-radius: 10px; padding: 14px; align-items: start; justify-items: start }
+.record-block .facts { width: 100% }
+.record-block h3, .record-block p { margin: 0 }
+.record-block > .badge { justify-self: start }
+.record-sheet .facts { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 9px }
+.record-sheet .facts div { padding: 10px 12px }
+.record-sheet .module-list-link { padding: 10px 12px }
+.record-sheet .caption { white-space: pre-line }
+.site-card { padding: 16px; justify-items: start }
+.site-summary { color: var(--teal); font-weight: 650; font-size: .84rem }
+.record-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 8px }
+.record-stat { display: grid; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--mint); font-size: .84rem }
+.record-stat strong { color: var(--teal); font-size: 1.45rem }
+.record-stat:hover, .trade-card[aria-current] { border-color: var(--teal) }
+.module-grid .trade-card { min-height: 54px }
+.trade-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 650; font-size: .86rem }
