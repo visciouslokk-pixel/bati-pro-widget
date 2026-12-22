@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bâti Pro · Tableau de bord</title>
+<link rel="stylesheet" href="modules.css?v=1">
 <style>
 :root {
   color-scheme: light;
@@ -170,7 +171,7 @@ select.control { display: inline-block; max-width: 206px; color: var(--ink); fon
   </aside>
   <main>
     <header class="top">
-      <div><h1>Tableau de bord</h1><p class="scope" id="scope">Vue du secteur</p></div>
+      <div><h1 id="page-title" tabindex="-1">Tableau de bord</h1><p class="scope" id="scope">Vue du secteur</p></div>
       <div class="tools">
         <label class="control search">
           <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><use href="#search-icon"/></svg>
@@ -189,6 +190,7 @@ select.control { display: inline-block; max-width: 206px; color: var(--ink); fon
       <section class="panel query" id="query" aria-label="Résultats de recherche" hidden>
         <h2>Résultats de recherche</h2><div class="search-results" id="matches"></div>
       </section>
+      <div id="dashboard" style="display:contents">
       <section class="metrics" id="metrics" aria-label="Indicateurs"></section>
       <div class="split">
         <section class="panel" aria-labelledby="work-heading">
@@ -214,9 +216,12 @@ select.control { display: inline-block; max-width: 206px; color: var(--ink); fon
           <div class="estate" id="estate"></div>
         </section>
       </div>
+      </div>
+      <div id="module" class="module" hidden></div>
     </div>
   </main>
 </div>
+<script src="modules.js?v=1"></script>
 <script>
 "use strict";
 
@@ -238,7 +243,8 @@ function gristDocumentUrl() {
 }
 const documentUrl = gristDocumentUrl();
 const routes = {home: 13, agents: 2, search: 3, works: 4, maintenance: 7, calendar: 8, estate: 9, bpu: 10, guide: 11, create: 12};
-const sources = ["Dossiers", "Biens", "Agents", "Passages", "Reserves"];
+const requiredSources = ["Dossiers", "Biens", "Agents", "Passages", "Reserves"];
+const sources = [...requiredSources, "Equipements", "Controles_BPU"];
 const data = Object.fromEntries(sources.map(table => [table, []]));
 const failed = new Set();
 const embedded = window.parent !== window && location.protocol !== "file:" && !["localhost", "127.0.0.1"].includes(location.hostname);
@@ -269,19 +275,30 @@ function icon(name, className = "") {
   return picture;
 }
 
-function bindLink(link, route) {
-  if (!documentUrl) {
-    link.removeAttribute("href");
-    return link;
-  }
-  link.href = documentUrl + "/p/" + routes[route];
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+function bindLink(link, route, id = 0) {
+  link.href = moduleHref(route, id);
+  link.dataset.route = route;
+  link.addEventListener("click", event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    goTo(route, id);
+  });
   return link;
 }
 
-function linkTo(route, label, style) {
-  return bindLink(node("a", style, label), route);
+function linkTo(route, label, style, id = 0) {
+  return bindLink(node("a", style, label), route, id);
+}
+
+function nativeAction(route, label, style = "secondary") {
+  const link = node("a", style, label);
+  if (documentUrl) {
+    link.href = documentUrl + "/p/" + routes[route];
+    link.target = "_top";
+  } else {
+    link.setAttribute("aria-disabled", "true");
+  }
+  return link;
 }
 
 function line(label, glyph, id) {
@@ -297,17 +314,6 @@ function navigation() {
     const link = linkTo(route, "", "nav-link");
     const text = node("span", "", label);
     if (route === "bpu") text.append(node("small", "coming", "Connexion à venir"));
-    if (route === "home") {
-      link.setAttribute("aria-current", "page");
-      link.removeAttribute("target");
-      link.href = "#";
-      link.addEventListener("click", event => {
-        event.preventDefault();
-        element("search").value = "";
-        window.scrollTo({top: 0});
-        render();
-      });
-    }
     link.append(icon(glyph), text);
     element("navigation").append(link);
   }
@@ -394,7 +400,7 @@ function renderWorks(view) {
   }
   const cards = node("div", "cards");
   for (const record of dossiers) {
-    const card = linkTo("works", "", "card");
+    const card = linkTo("works", "", "card", record.id);
     const progress = node("progress", "progress");
     const completion = Math.max(0, Math.min(100, amount(record.Avancement)));
     progress.max = 100;
@@ -423,7 +429,7 @@ function renderMaintenance(view) {
     return;
   }
   root.replaceChildren(...visits.map(record => {
-    const event = linkTo("calendar", "", "event");
+    const event = linkTo("maintenance", "", "event", record.Dossier || 0);
     const details = node("div");
     const dossier = view.dossiers.find(item => item.id === record.Dossier);
     details.append(node("strong", "", record.Nom || "Passage"), node("span", "muted", dossier?.Nom || ""));
@@ -459,7 +465,7 @@ function renderRelay(view) {
     return;
   }
   root.replaceChildren(...relays.map(record => {
-    const row = linkTo(record.Nature === "Maintenance" ? "maintenance" : "works", "", "relay");
+    const row = linkTo(dossierRoute(record), "", "relay", record.id);
     row.append(icon("loop", "section-icon"), node("strong", "", record.Nom || "Dossier"),
       node("span", "", view.agents.get(record.Suppleant) || "Suppléant"));
     return row;
@@ -487,8 +493,8 @@ function renderSearch(view) {
   const properties = data.Biens.filter(record => (!view.agentId || linked.has(record.id) || record.Responsable === view.agentId)
     && filterText([record.Nom,record.Adresse,record.Commune].join(" ")).includes(query)).slice(0, 8);
   const matches = [
-    ...dossiers.map(row => linkTo(row.Nature === "Maintenance" ? "maintenance" : "works", row.Nom || "Dossier", "")),
-    ...properties.map(row => linkTo("estate", [row.Nom,row.Adresse].filter(Boolean).join(" · "), "")),
+    ...dossiers.map(row => linkTo(dossierRoute(row), row.Nom || "Dossier", "", row.id)),
+    ...properties.map(row => linkTo("estate", [row.Nom,row.Adresse].filter(Boolean).join(" · "), "", row.id)),
   ];
   element("matches").replaceChildren(...(matches.length ? matches : [
     node("span", "notice", readable(["Dossiers","Biens"]) ? "Aucun résultat dans les dossiers et biens affichés." : "Recherche indisponible pour le moment."),
@@ -510,6 +516,7 @@ function render() {
   renderRelay(view);
   renderEstate(view);
   renderSearch(view);
+  renderPage(view);
 }
 
 function updateAgentOptions() {
@@ -527,8 +534,8 @@ function readSectorRecords(rows) {
     try {
       if (typeof row.AccueilJSON !== "string") throw new Error("Synthèse absente");
       const summary = JSON.parse(row.AccueilJSON);
-      if (!sources.every(table => Array.isArray(summary[table]))) throw new Error("Format inattendu");
-      sources.forEach(table => { data[table].push(...summary[table]); });
+      if (!requiredSources.every(table => Array.isArray(summary[table]))) throw new Error("Format inattendu");
+      sources.forEach(table => { if (Array.isArray(summary[table])) data[table].push(...summary[table]); });
     } catch {
       sources.forEach(table => failed.add(table));
     }
@@ -576,7 +583,9 @@ line("Suivi financier · HT","money","finance");
 line("Reprise des dossiers","loop","relay");
 line("Patrimoine","site","estate");
 element("agent").addEventListener("change", render);
-element("search").addEventListener("input", render);
+element("search").addEventListener("input", () => renderSearch(selection()));
+window.addEventListener("popstate", () => { moduleMode = "cards"; render(); });
+window.addEventListener("hashchange", () => render());
 render();
 connect();
 </script>
