@@ -133,6 +133,12 @@ function dossierRoute(dossier) {
   return dossier.Nature === "Maintenance" ? "maintenance" : "works";
 }
 
+function propertyAddress(property) {
+  const {Adresse: address, Commune: town} = property || {};
+  if (address && town && filterText(address).endsWith(filterText(town))) return address;
+  return [address, town].filter(Boolean).join(" · ");
+}
+
 function detailLink(page, id, section, label, style = "secondary", corps = 0) {
   const link = node("a", style, label);
   link.href = moduleHref(page, id, section, corps);
@@ -321,8 +327,8 @@ function maintenancePage(root, id, view) {
       id: first.id,
       building,
       property,
-      address: [property?.Adresse, property?.Commune].filter(Boolean).join(" · "),
-      Nom: building?.Designation || building?.Nom || property?.Nom || first.Nom || "Bâtiment à rattacher",
+      address: propertyAddress(property),
+      Nom: building?.Nom || building?.Designation || property?.Nom || first.Nom || "Bâtiment à rattacher",
       rows: [...rows].sort((a, b) => titleOfTrade(a).localeCompare(titleOfTrade(b), "fr")),
     };
   }).sort((a, b) => a.Nom.localeCompare(b.Nom, "fr"));
@@ -482,7 +488,7 @@ function estatePage(root, id, view) {
       : empty("Chargement ou accès indisponible"));
   } else {
     const list = node("div", "module-grid");
-    properties.forEach(row => list.append(cardLink("estate", row, [row.Adresse,row.Commune].filter(Boolean).join(" · "), row.Categorie, id)));
+    properties.forEach(row => list.append(cardLink("estate", row, propertyAddress(row), row.Categorie, id)));
     primary.append(list);
   }
   root.append(primary);
@@ -493,7 +499,7 @@ function estateDetails(record, view) {
     ["documents", "Documents"], ["securisation", "Sécurisation"]];
   const current = currentLocation().section;
   const sectionName = tabs.some(([key]) => key === current) ? current : "identite";
-  const detail = recordSheet("estate", record.Nom || "Bien", [record.Adresse, record.Commune].filter(Boolean).join(" · "));
+  const detail = recordSheet("estate", record.Nom || "Bien", propertyAddress(record));
   if (record.Occupation) detail.querySelector(".module-heading").append(badge(record.Occupation));
   detail.append(recordTabs("estate", record.id, sectionName, tabs));
   if (sectionName === "identite") {
@@ -515,7 +521,7 @@ function estateDetails(record, view) {
   }
   if (sectionName === "batiments") {
     appendRows(detail, "Bâtiments", data.Batiments.filter(item => item.Bien === record.id)
-      .map(item => [item.Designation || item.Nom, item.Designation && item.Designation !== item.Nom ? item.Nom : ""]), "Aucun bâtiment rattaché");
+      .map(item => [item.Nom || item.Designation, item.Designation !== item.Nom ? item.Designation : ""]), "Aucun bâtiment rattaché");
     const equipment = data.Equipements.filter(item => item.Bien === record.id);
     appendRows(detail, "Équipements", equipment.map(item => [item.Nom || "Équipement", [item.Famille,item.Localisation].filter(Boolean).join(" · ")]),
       "Aucun équipement rattaché");
